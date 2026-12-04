@@ -1693,12 +1693,25 @@ def _summary_header_text(history, symbol, interval_label):
 FILL_ARROW_GAP_PX = 19
 FILL_ARROW_SIZE_PX = 18
 
+# The small price line drawn at each fill's price: 2 pixels thick, and
+# reaching 2mm (~7.5px) past BOTH sides of the candle. A candle's body is
+# about 56% as wide as the spacing between two bars (measured from a real
+# render), so the line's total length is 0.56 x bar spacing + 4mm.
+# FILL_LINE_WIDTH is the line's thickness; the other two are used by
+# chart_component/index.html (which re-measures bar spacing on every
+# zoom) and here for a starting length before that runs.
+FILL_LINE_WIDTH = 2
+FILL_LINE_MARGIN_PX = 7.5
+CANDLE_WIDTH_FRACTION = 0.56
+FILL_LINE_START_LENGTH_PX = 30 * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX
+
 
 def _add_fill_arrows(fig, fit_payload, history, fills, interval):
     """
     Draws one arrow per (bar, buy-or-sell) for the given fills: a green
-    up-arrow 5mm ABOVE that bar's candle for buys, a red down-arrow 5mm
-    BELOW it for sells. Hovering an arrow shows the date, shares and
+    arrow 5mm ABOVE that bar's candle for buys, pointing DOWN at it, and a
+    red arrow 5mm BELOW it for sells, pointing UP at it. Each fill also
+    gets a short horizontal line at its exact price (see FILL_LINE_WIDTH). Hovering an arrow shows the date, shares and
     price of every fill it stands for (several fills on the same bar and
     side share one arrow, listed together, so the chart doesn't stack
     arrows on top of each other).
@@ -1732,6 +1745,7 @@ def _add_fill_arrows(fig, fit_payload, history, fills, interval):
 
     headroom_above = {"x": [], "lo": [], "hi": []}
     headroom_below = {"x": [], "lo": [], "hi": []}
+    line_points = {"buy": ([], []), "sell": ([], [])}  # side -> (bar times, prices)
     for (bar_time, side), group in groups.items():
         is_buy = side == "buy"
         bar = history.loc[bar_time]
@@ -1742,6 +1756,9 @@ def _add_fill_arrows(fig, fit_payload, history, fills, interval):
         for f in group:
             shares_at_price[f["price"]] = shares_at_price.get(f["price"], 0) + f["quantity"]
         total_shares = sum(shares_at_price.values())
+        for price in shares_at_price:  # one price line per distinct price
+            line_points[side][0].append(bar_time.to_pydatetime())
+            line_points[side][1].append(float(price))
         if len(shares_at_price) == 1:
             price = next(iter(shares_at_price))
             detail = f"{total_shares:,.0f} shares @ ${price:,.2f}"
@@ -1754,7 +1771,7 @@ def _add_fill_arrows(fig, fit_payload, history, fills, interval):
             # .to_pydatetime(): a pandas Timestamp can't be turned into
             # JSON by the PNG renderer (see add_trade_price_line above).
             x=bar_time.to_pydatetime(), xref="x", y=float(bar["High"] if is_buy else bar["Low"]), yref="y",
-            text="▲" if is_buy else "▼", showarrow=False, font=dict(color=color, size=FILL_ARROW_SIZE_PX),
+            text="▼" if is_buy else "▲", showarrow=False, font=dict(color=color, size=FILL_ARROW_SIZE_PX),
             # The gap is measured to the arrow's NEAR edge: half the
             # arrow's own height gets added on top of the 5mm.
             yshift=(1 if is_buy else -1) * (FILL_ARROW_GAP_PX + FILL_ARROW_SIZE_PX // 2),
@@ -1769,6 +1786,25 @@ def _add_fill_arrows(fig, fit_payload, history, fills, interval):
     for series in (headroom_above, headroom_below):
         if series["x"]:
             fit_payload["price"].append(series)
+
+    # The price lines are "line-ew" markers (east-west lines): unlike a
+    # chart shape, a marker's size is in PIXELS, which is what lets the
+    # line stay 2mm clear of the candle on each side. The interactive
+    # chart re-measures bar spacing on every zoom and resizes these
+    # (sizeFillLines() in chart_component/index.html, which finds them
+    # by meta="fill_line" and uses the two bar times below to measure).
+    for side, color in (("buy", BUY_ARROW_COLOR), ("sell", SELL_ARROW_COLOR)):
+        times, prices = line_points[side]
+        if not times:
+            continue
+        fig.add_trace(go.Scatter(
+            x=times, y=prices, mode="markers",
+            marker=dict(symbol="line-ew", size=FILL_LINE_START_LENGTH_PX, color=color,
+                        line=dict(width=FILL_LINE_WIDTH, color=color)),
+            showlegend=False, hoverinfo="skip", name=f"{side} price", meta="fill_line",
+        ), row=1, col=1)
+    if len(history.index) >= 2:
+        fit_payload["meta"]["bar_gap"] = [history.index[-2].isoformat(), history.index[-1].isoformat()]
 
 
 def build_figure(symbol, history, entry_point, settings, overlay_history=None, entry_label="Entry", interval="1d",

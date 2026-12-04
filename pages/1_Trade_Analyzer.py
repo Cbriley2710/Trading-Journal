@@ -227,7 +227,13 @@ def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=
     if exits:
         entry_point["exits"] = exits
 
-    saved_drawings = database.get_drawings(conn, trade["symbol"])
+    # The overview chart (`fills`) shows no saved drawings and saves none:
+    # a ticker's saved drawings include leftover automatic buy/sell
+    # guide lines (thin lines running out to the price axis) that would
+    # clutter the arrows, and since drawings are saved per ticker as one
+    # list, saving from a chart that didn't load them would overwrite
+    # the ones you drew on this ticker's other charts.
+    saved_drawings = [] if fills else database.get_drawings(conn, trade["symbol"])
 
     if anchor_id:
         st.markdown(f'<div id="{anchor_id}"></div>', unsafe_allow_html=True)
@@ -242,7 +248,7 @@ def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=
     # Only writes to the database when something's actually different
     # from what's saved - see pages/2_Shortlist.py's own
     # render_price_chart() for the same pattern.
-    if current_drawings != saved_drawings:
+    if current_drawings != saved_drawings and not fills:
         database.save_drawings(conn, trade["symbol"], current_drawings)
 
     return timeframe_label, settings, True, chart_result["view_range"]

@@ -407,6 +407,29 @@ ported over unchanged - drawing tools are additive, not a replacement.
         });
         if (Object.keys(relayout).length) Plotly.relayout(gd, relayout);
         if (priceRange) repositionMarkers(priceRange);
+        sizeFillLines();
+    }
+
+    // The small price line at each buy/sell on the overview chart
+    // (traces with meta "fill_line" - see charting.py's
+    // _add_fill_arrows()) must reach 2mm past BOTH sides of the candle,
+    // and a candle's width in pixels changes every time you zoom. So
+    // after each zoom/pan this measures how many pixels apart two
+    // neighbouring bars currently are, estimates the candle's width from
+    // that (a candle body is ~56% of the spacing, measured from a real
+    // render), adds 2mm (7.5 CSS pixels) per side, and sets each line
+    // marker's size - a marker's size IS its length in pixels.
+    var CANDLE_WIDTH_FRACTION = 0.56, FILL_LINE_MARGIN_PX = 7.5;
+    function sizeFillLines() {
+        var xa = gd._fullLayout && gd._fullLayout.xaxis;
+        var gap = fitPayload && fitPayload.meta && fitPayload.meta.bar_gap;
+        if (!xa || !xa.d2p || !gap) return;
+        var spacing = Math.abs(xa.d2p(gap[1]) - xa.d2p(gap[0]));
+        if (!spacing || isNaN(spacing)) return;
+        var length = spacing * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX;
+        var indices = [];
+        gd.data.forEach(function(trace, i) { if (trace.meta === "fill_line") indices.push(i); });
+        if (indices.length) Plotly.restyle(gd, {"marker.size": length}, indices);
     }
 
     // Each bottom-of-chart marker type sits at its own fraction of the
