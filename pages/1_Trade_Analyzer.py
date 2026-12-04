@@ -577,28 +577,7 @@ def _render_rolling_stats(conn, current_report_id, sessions=6):
     reports = list(reversed(reports))  # oldest first, so reading left to right goes forward in time
     reviews_by_report = database.get_reviews_for_reports(conn, [r["id"] for r in reports])
 
-    account_by_trade = {
-        (t["symbol"], t["entry_date"].date(), t["date"].date(), t["direction"],
-         round(float(t["quantity"]), 6), round(float(t["buy_price"]), 6), round(float(t["sell_price"]), 6)): t["account"]
-        for t in database.get_trades(conn)
-    }
-    balances = {}
-    account_balances = {a["number"]: database.get_account_value(conn, a["number"]) for a in database.get_accounts(conn)}
-    account_balances = {number: value for number, value in account_balances.items() if value}
-    # Per-account balances exist -> use only those (the old single
-    # "Unassigned" balance would double count them); none yet -> the
-    # all-accounts figure is all there is.
-    portfolio_value = sum(account_balances.values()) if account_balances else database.get_account_value(conn)
-
-    def balance_for(review):
-        key = (review["symbol"], review["entry_date"], review["exit_date"], review["direction"],
-               round(float(review["quantity"]), 6), round(float(review["buy_price"]), 6),
-               round(float(review["sell_price"]), 6))
-        account = account_by_trade.get(key) or database.UNASSIGNED
-        if account not in balances:
-            own = database.get_account_value(conn, account)
-            balances[account] = own if own else (None if account_balances else portfolio_value)
-        return balances[account]
+    balance_for, portfolio_value = database.review_balance_lookup(conn)
 
     columns, stats_by_column = [], {}
     for report in reports:

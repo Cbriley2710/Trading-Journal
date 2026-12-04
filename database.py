@@ -1975,6 +1975,49 @@ def get_review_reports(conn):
     ]
 
 
+def review_balance_lookup(conn):
+    """
+    Returns (balance_for, portfolio_value) for turning a reviewed trade's
+    numbers into "% of account" figures.
+
+    A saved review doesn't record which brokerage account its trade was
+    in, so `balance_for(review)` matches it back to its trade (by the
+    same natural key used everywhere else) and returns THAT account's
+    Jan 1 balance - None if that account has no balance saved yet, so the
+    figure is left off rather than divided by the wrong account.
+    `portfolio_value` is the combined Jan 1 balance of all real accounts.
+
+    Until any account has its own balance saved, everything falls back to
+    the single all-accounts figure. Once they do, the old single
+    "Unassigned" balance is ignored - counting it too would double count
+    money now tracked per account.
+    """
+    account_by_trade = {
+        (t["symbol"], t["entry_date"].date(), t["date"].date(), t["direction"],
+         round(float(t["quantity"]), 6), round(float(t["buy_price"]), 6), round(float(t["sell_price"]), 6)): t["account"]
+        for t in get_trades(conn)
+    }
+    per_account = {a["number"]: get_account_value(conn, a["number"]) for a in get_accounts(conn)}
+    per_account = {number: value for number, value in per_account.items() if value}
+    portfolio_value = sum(per_account.values()) if per_account else get_account_value(conn)
+    cache = {}
+
+    def balance_for(review):
+        numbers = (review["buy_price"], review["sell_price"], review["quantity"])
+        if None in numbers:
+            return None  # a review saved before prices were recorded
+        key = (review["symbol"], review["entry_date"], review["exit_date"], review["direction"],
+               round(float(review["quantity"]), 6), round(float(review["buy_price"]), 6),
+               round(float(review["sell_price"]), 6))
+        account = account_by_trade.get(key) or UNASSIGNED
+        if account not in cache:
+            own = get_account_value(conn, account)
+            cache[account] = own if own else (None if per_account else portfolio_value)
+        return cache[account]
+
+    return balance_for, portfolio_value
+
+
 def get_reviews_for_reports(conn, report_ids):
     """
     The reviewed trades (NO chart images - those make get_review_report()

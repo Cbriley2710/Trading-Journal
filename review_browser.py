@@ -106,7 +106,8 @@ def render_past_reviews(conn):
         # review in this report would divide by, see trade_stats()'s own
         # docstring for why this (not today's fully-calculated account
         # value) is the right number to use.
-        jan1_balance = database.get_account_value(conn)
+        # Each review is divided by its own account's Jan 1 balance.
+        balance_for, _portfolio_value = database.review_balance_lookup(conn)
         for review in report_detail["reviews"]:
             short_tag = " (Short)" if review["direction"] == "SHORT" else ""
             st.subheader(
@@ -121,7 +122,7 @@ def render_past_reviews(conn):
             stats = trade_stats(
                 review["direction"], review["buy_price"], review["sell_price"], review["quantity"],
                 review["profit_loss"], review["entry_date"], review["exit_date"],
-                account_value=jan1_balance,
+                account_value=balance_for(review),
             )
             outcome_color = charting.win_loss_color(review["profit_loss"] >= 0)
             show_account_stats = stats["equity_contribution"] is not None

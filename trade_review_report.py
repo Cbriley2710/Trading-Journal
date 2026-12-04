@@ -98,16 +98,17 @@ def _write_snapshot_page(pdf, symbol, timeframe, chart_image):
     _draw_chart_image(pdf, chart_image)
 
 
-def _write_trade_review_page(pdf, review, jan1_balance):
+def _write_trade_review_page(pdf, review, account_balance):
     """One reviewed trade's header page (symbol/direction, entry/exit
     dates, stats, its PRIMARY chart snapshot, and notes all together on
     this same page - see the primary-snapshot selection below), followed
-    by one additional page per any OTHER captured timeframe. `jan1_
-    balance` (database.get_account_value()) is what Equity Contribution
-    divides this trade's profit_loss by - see trade_stats()'s own
-    docstring for why; left off the stats line entirely if it hasn't
-    been set yet, same as the other two places this same math is shown
-    (Trade Analyzer, review_browser.py)."""
+    by one additional page per any OTHER captured timeframe.
+    `account_balance` is the Jan 1 balance of the account THIS trade was
+    in (database.review_balance_lookup()) - what Equity Contribution and
+    Entry % of Account divide by, see trade_stats()'s own docstring for
+    why; left off the stats line entirely if it hasn't been set yet, same
+    as the other two places this same math is shown (Trade Analyzer,
+    review_browser.py)."""
     pdf.add_page()
     short_tag = " (Short)" if review["direction"] == "SHORT" else ""
 
@@ -129,7 +130,7 @@ def _write_trade_review_page(pdf, review, jan1_balance):
     stats = trade_stats(
         review["direction"], review["buy_price"], review["sell_price"], review["quantity"],
         review["profit_loss"], review["entry_date"], review["exit_date"],
-        account_value=jan1_balance,
+        account_value=account_balance,
     )
     entry_label = "Short Entry" if stats["is_short"] else "Entry"
     exit_label = "Cover" if stats["is_short"] else "Exit"
@@ -304,9 +305,11 @@ def build_review_report_pdf(conn, report_id):
         pdf.set_text_color(*TEXT_COLOR_RGB)
         pdf.multi_cell(0, 10, safe_text(report["predictions_notes"]))
 
-    jan1_balance = database.get_account_value(conn)
+    # Each trade is divided by its OWN account's Jan 1 balance (see
+    # database.review_balance_lookup()), not one combined figure.
+    balance_for, _portfolio_value = database.review_balance_lookup(conn)
     for review in report["reviews"]:
-        _write_trade_review_page(pdf, review, jan1_balance)
+        _write_trade_review_page(pdf, review, balance_for(review))
 
     # The session's closing journal entry (see database.
     # save_review_reflections_notes()) - its own page at the end, same
