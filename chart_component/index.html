@@ -419,14 +419,15 @@ ported over unchanged - drawing tools are additive, not a replacement.
     // that (a candle body is ~56% of the spacing, measured from a real
     // render), adds 2mm (7.5 CSS pixels) per side, and sets each line
     // marker's size - a marker's size IS its length in pixels.
-    var CANDLE_WIDTH_FRACTION = 0.56, FILL_LINE_MARGIN_PX = 7.5;
+    // FILL_LINE_LENGTH_SCALE: the finished line is shortened by 20%.
+    var CANDLE_WIDTH_FRACTION = 0.56, FILL_LINE_MARGIN_PX = 7.5, FILL_LINE_LENGTH_SCALE = 0.8;
     function sizeFillLines() {
         var xa = gd._fullLayout && gd._fullLayout.xaxis;
         var gap = fitPayload && fitPayload.meta && fitPayload.meta.bar_gap;
         if (!xa || !xa.d2p || !gap) return;
         var spacing = Math.abs(xa.d2p(gap[1]) - xa.d2p(gap[0]));
         if (!spacing || isNaN(spacing)) return;
-        var length = spacing * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX;
+        var length = (spacing * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX) * FILL_LINE_LENGTH_SCALE;
         var indices = [];
         gd.data.forEach(function(trace, i) { if (trace.meta === "fill_line") indices.push(i); });
         if (indices.length) Plotly.restyle(gd, {"marker.size": length}, indices);

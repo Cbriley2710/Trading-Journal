@@ -305,6 +305,17 @@ def build_review_report_pdf(conn, report_id):
         pdf.set_text_color(*TEXT_COLOR_RGB)
         pdf.multi_cell(0, 10, safe_text(report["predictions_notes"]))
 
+    # One page per ticker overview that has notes (see database.
+    # save_review_overview_notes()), ahead of the individual trade pages.
+    for overview_symbol, overview_text in report["overview_notes"].items():
+        pdf.add_page()
+        pdf.set_text_color(*TEXT_COLOR_RGB)
+        pdf.set_font("Helvetica", style="B", size=26)
+        pdf.cell(0, 16, safe_text(f"{overview_symbol} Overview"), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+        pdf.set_font("Helvetica", style="I", size=18)
+        pdf.multi_cell(0, 10, safe_text(overview_text))
+
     # Each trade is divided by its OWN account's Jan 1 balance (see
     # database.review_balance_lookup()), not one combined figure.
     balance_for, _portfolio_value = database.review_balance_lookup(conn)

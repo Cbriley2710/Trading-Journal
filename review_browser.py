@@ -102,6 +102,12 @@ def render_past_reviews(conn):
             st.write(report_detail["predictions_notes"])
             st.divider()
 
+        # Notes written on a ticker's all-trades overview chart.
+        for overview_symbol, overview_text in report_detail["overview_notes"].items():
+            st.caption(f"{overview_symbol} Overview")
+            st.write(overview_text)
+            st.divider()
+
         # Fetched once outside the loop below - same Jan 1 baseline every
         # review in this report would divide by, see trade_stats()'s own
         # docstring for why this (not today's fully-calculated account

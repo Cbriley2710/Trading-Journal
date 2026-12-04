@@ -1703,7 +1703,10 @@ FILL_ARROW_SIZE_PX = 18
 FILL_LINE_WIDTH = 2
 FILL_LINE_MARGIN_PX = 7.5
 CANDLE_WIDTH_FRACTION = 0.56
-FILL_LINE_START_LENGTH_PX = 30 * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX
+# Final tweak: the whole line is then shortened by 20% (x 0.8) - it
+# looked too long at the full candle-width-plus-4mm length.
+FILL_LINE_LENGTH_SCALE = 0.8
+FILL_LINE_START_LENGTH_PX = (30 * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX) * FILL_LINE_LENGTH_SCALE
 
 
 def _add_fill_arrows(fig, fit_payload, history, fills, interval):

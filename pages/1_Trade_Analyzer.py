@@ -472,9 +472,10 @@ def _render_ticker_overview_step(conn, session, symbol, trades, index, queue_len
     several trades in this session: one chart with all of that ticker's
     trades on it (green buy / red sell arrows), then each trade gets its
     own normal review as the queue reaches it, in the queue's usual
-    oldest-first order. Nothing is saved from here - it's a look at the
-    whole picture first. `seen` is remembered in the session so
-    navigating back to this trade doesn't show it a second time.
+    oldest-first order. Notes written here are saved with the report
+    (see database.save_review_overview_notes()). The ticker is
+    remembered in the session as "seen" so navigating back to this
+    trade doesn't show this stop a second time.
     """
     st.subheader(f"Overview: all {len(trades)} {symbol} trades in this review")
     st.caption(
@@ -483,10 +484,22 @@ def _render_ticker_overview_step(conn, session, symbol, trades, index, queue_len
         f"of {queue_length}).")
     st.progress(index / queue_length)
     render_ticker_overview(conn, symbol, trades)
-    if st.button(f"Continue to the first {symbol} trade →", type="primary", key=f"review_overview_continue_{symbol}"):
-        session.setdefault("overviews_seen", []).append(symbol)
-        st.session_state[sk.SCROLL_TO_REVIEW_ANCHOR] = True
-        st.rerun()
+
+    # Notes on the overall picture for this ticker, saved with the report
+    # (shown in Past Review Reports and the PDF). Pre-filled if you've
+    # already written some, e.g. after navigating back to this stop.
+    saved_notes = database.get_review_overview_notes(conn, session["report_id"]).get(symbol, "")
+    with st.form(key=f"review_overview_form_{symbol}", border=False):
+        notes = st.text_area(
+            f"{symbol} Overview Notes", value=saved_notes, height=120,
+            placeholder=f"How did you manage {symbol} across these trades as a whole?",
+            key=f"review_overview_notes_{symbol}",
+        )
+        if st.form_submit_button(f"Save & Continue to the first {symbol} trade →", type="primary"):
+            database.save_review_overview_notes(conn, session["report_id"], symbol, notes)
+            session.setdefault("overviews_seen", []).append(symbol)
+            st.session_state[sk.SCROLL_TO_REVIEW_ANCHOR] = True
+            st.rerun()
 
 
 def _jump_review_session(conn, session, new_index):
