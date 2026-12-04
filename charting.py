@@ -1736,6 +1736,17 @@ def _summary_header_text(history, symbol, interval_label):
     return text
 
 
+# Every guide line build_figure() draws ITSELF (the trade's day/price lines,
+# the Stop and Plan lines) is tagged with this shape name. The chart
+# component reports every shape on the chart back to Python as "your
+# drawings" whenever you edit one - without this tag it couldn't tell the
+# app's own guide lines from lines YOU drew, and saved the guide lines of
+# whatever trade was on screen as permanent drawings (which then showed up,
+# as thin solid lines, on every other chart of that ticker). The component
+# skips shapes carrying this name (see currentDrawingsList() in
+# chart_component/index.html).
+AUTO_GUIDE_SHAPE_NAME = "auto_guide"
+
 # About 5mm on screen. Browsers treat 1mm as ~3.78 CSS pixels (a CSS inch
 # is always 96 pixels), so 5mm is ~19 pixels - the gap between a candle
 # and its buy/sell arrow in _add_fill_arrows().
@@ -2138,6 +2149,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         fig.add_shape(
             type="line", xref="x", yref="paper", x0=date, x1=date, y0=0, y1=1,
             line=dict(color=MUTED_COLOR, width=1, dash="dot"), opacity=0.4,
+            name=AUTO_GUIDE_SHAPE_NAME,
         )
 
     def _add_trade_price_line(price, color, start_date):
@@ -2173,6 +2185,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         fig.add_shape(
             type="line", xref="x", yref="y", x0=start_date, x1=right_edge,
             y0=price, y1=price, line=dict(color=color, width=1, dash="dot"), opacity=0.5,
+            name=AUTO_GUIDE_SHAPE_NAME,
         )
 
     exits = entry_point.get("exits")
@@ -2288,7 +2301,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         fig.add_hline(
             y=stop_loss, row=1, col=1,
             line=dict(color=MUTED_COLOR, width=1, dash="dot"),
-            annotation_text="Stop", annotation_position="top left",
+            name=AUTO_GUIDE_SHAPE_NAME, annotation_text="Stop", annotation_position="top left",
             annotation_font=dict(color=MUTED_COLOR, size=10),
         )
 
@@ -2301,14 +2314,14 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         fig.add_hline(
             y=plan_entry_price, row=1, col=1,
             line=dict(color=win_loss_color(True), width=1, dash="dash"),
-            annotation_text="Plan Entry", annotation_position="top left",
+            name=AUTO_GUIDE_SHAPE_NAME, annotation_text="Plan Entry", annotation_position="top left",
             annotation_font=dict(color=win_loss_color(True), size=10),
         )
     if plan_stop_price is not None:
         fig.add_hline(
             y=plan_stop_price, row=1, col=1,
             line=dict(color=win_loss_color(False), width=1, dash="dash"),
-            annotation_text="Plan Stop", annotation_position="top left",
+            name=AUTO_GUIDE_SHAPE_NAME, annotation_text="Plan Stop", annotation_position="top left",
             annotation_font=dict(color=win_loss_color(False), size=10),
         )
 

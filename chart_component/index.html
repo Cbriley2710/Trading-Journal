@@ -221,7 +221,14 @@ ported over unchanged - drawing tools are additive, not a replacement.
     }
 
     function currentDrawingsList() {
-        var shapeDrawings = (gd.layout.shapes || []).map(function(s) {
+        // Skip the app's own guide lines (the trade's day/price lines,
+        // Stop/Plan lines - tagged "auto_guide" by charting.py's
+        // AUTO_GUIDE_SHAPE_NAME): only lines/rectangles YOU drew count as
+        // drawings. Reporting the guide lines too used to save them
+        // permanently as if you'd drawn them.
+        var shapeDrawings = (gd.layout.shapes || []).filter(function(s) {
+            return s.name !== "auto_guide";
+        }).map(function(s) {
             return {
                 type: s.type === "rect" ? "rect" : "line",
                 x0: String(s.x0), y0: s.y0, x1: String(s.x1), y1: s.y1,
