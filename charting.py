@@ -1982,6 +1982,14 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
     direction = entry_point.get("direction", "LONG")
     entry_symbol = "triangle-down" if direction == "SHORT" else "triangle-up"
     exit_symbol = "triangle-up" if direction == "SHORT" else "triangle-down"
+    # The entry/exit arrows are colored by SIDE, not by how the trade
+    # turned out: green for a buy, red for a sell - same colors as the
+    # overview chart's arrows (BUY_ARROW_COLOR/SELL_ARROW_COLOR). A LONG
+    # buys to enter and sells to exit; a SHORT sells to enter and buys
+    # back to exit, so its colors swap. (The dotted line BETWEEN the two
+    # arrows still shows the win/loss outcome color.)
+    entry_arrow_color = SELL_ARROW_COLOR if direction == "SHORT" else BUY_ARROW_COLOR
+    exit_arrow_color = BUY_ARROW_COLOR if direction == "SHORT" else SELL_ARROW_COLOR
 
     ma_periods = settings["ma_periods"]
     ma_colors = settings["ma_colors"]
@@ -2203,7 +2211,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         # individual exit actually lost).
         fig.add_trace(go.Scatter(
             x=[entry_date], y=[marker_y], mode="markers",
-            marker=dict(size=14, symbol=entry_symbol, color=CATEGORICAL_PALETTE[0]),
+            marker=dict(size=14, symbol=entry_symbol, color=entry_arrow_color),
             name=entry_label, showlegend=False, meta="entry_exit_marker",
             text=[f"{entry_label}<br>{_format_trade_moment(entry_date)} · ${buy_price:,.2f}"],
             hovertemplate="%{text}<extra></extra>",
@@ -2222,7 +2230,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
                 # size 0 on the entry-side point - the real entry marker
                 # is already drawn above; this trace exists for the line
                 # and the exit-side marker only.
-                marker=dict(size=[0, 14], symbol=["circle", exit_symbol], color=leg_color),
+                marker=dict(size=[0, 14], symbol=["circle", exit_symbol], color=exit_arrow_color),
                 name="Exit", showlegend=False, meta="entry_exit_marker",
                 text=[
                     "",
@@ -2245,7 +2253,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
             x=[entry_date, exit_date], y=[marker_y, marker_y],
             mode="lines+markers",
             line=dict(color=outcome_color, width=2, dash="dot"),
-            marker=dict(size=14, symbol=[entry_symbol, exit_symbol], color=outcome_color),
+            marker=dict(size=14, symbol=[entry_symbol, exit_symbol], color=[entry_arrow_color, exit_arrow_color]),
             name="Entry / Exit", showlegend=False, meta="entry_exit_marker",
             text=[
                 f"{entry_label}<br>{_format_trade_moment(entry_date)} · ${entry_value:,.2f}",
@@ -2267,7 +2275,7 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         hover_text = f"{entry_label}<br>{_format_trade_moment(entry_date)} · ${buy_price:,.2f}"
         fig.add_trace(go.Scatter(
             x=[entry_date], y=[marker_y], mode="markers",
-            marker=dict(size=14, symbol=entry_symbol, color=outcome_color),
+            marker=dict(size=14, symbol=entry_symbol, color=entry_arrow_color),
             name=entry_label, showlegend=False, meta="entry_exit_marker",
             text=[hover_text],
             hovertemplate="%{text}<extra></extra>",
