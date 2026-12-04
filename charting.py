@@ -98,34 +98,55 @@ def win_loss_color(is_win):
         return colors["good"] or GOOD_COLOR
     return colors["critical"] or CRITICAL_COLOR
 
-# The chart's own dark theme, sampled from the DeepVue screenshot.
-CHART_BACKGROUND = "#111214"
-GRIDLINE_COLOR = "#23262b"
-CHART_TEXT_COLOR = "#d1d4dc"
-WATERMARK_COLOR = "rgba(255, 255, 255, 0.05)"
+# The chart's own theme, modeled on the user's thinkorswim SQQQ
+# screenshot (saved 2026-12-04): a mustard/olive background, dark-green
+# text, dark-blue up candles and purple down candles. The background,
+# candle and arrow colors below were sampled pixel-for-pixel from that
+# screenshot; the text/line/gridline colors are matched by eye (thin,
+# anti-aliased lines don't sample cleanly).
+CHART_BACKGROUND = "#b9b063"
+GRIDLINE_COLOR = "#aea55a"   # barely darker than the background - the screenshot has no visible grid
+CHART_TEXT_COLOR = "#1e4620"  # dark green, like the screenshot's labels
+WATERMARK_COLOR = "rgba(30, 70, 32, 0.10)"
 BADGE_TEXT_COLOR = "#ffffff"
 
-# Candlestick colors - a muted sky-blue for an up day, muted salmon-pink
-# for a down day, instead of the more common green/red.
-UP_CANDLE_COLOR = "#8ccbf7"
-DOWN_CANDLE_COLOR = "#f19a9b"
+# Candlestick colors - dark blue for an up day, purple for a down day
+# (exactly the screenshot's two candle colors).
+UP_CANDLE_COLOR = "#000099"
+DOWN_CANDLE_COLOR = "#990099"
 
-# Volume bars use a more conventional dark green/red, matching the
-# screenshot - DeepVue draws volume differently from its own candles.
-VOLUME_UP_COLOR = "#1e6b28"
-VOLUME_DOWN_COLOR = "#ba1b21"
+# Volume bars use the SAME two colors as the candles, like the
+# screenshot (a blue bar sits under a blue candle, purple under purple).
+VOLUME_UP_COLOR = UP_CANDLE_COLOR
+VOLUME_DOWN_COLOR = DOWN_CANDLE_COLOR
 
-# The hover crosshair - a light, subtle dotted line so it reads as a
-# cursor aid, not another data series competing with the candles/MAs.
-SPIKE_COLOR = "rgba(255, 255, 255, 0.4)"
+# Buy/sell arrows and their price ticks - the screenshot's bright green
+# up-arrow for a buy and coral-red down-arrow for a sell. Fixed buy-vs-sell
+# colors, not win/loss colors (same convention as GOOD_COLOR/CRITICAL_COLOR
+# on the price lines).
+BUY_ARROW_COLOR = "#00c531"
+SELL_ARROW_COLOR = "#ff4040"
+
+# The hover crosshair - a dark, subtle dotted line (a white one would
+# vanish against the light mustard background).
+SPIKE_COLOR = "rgba(0, 0, 0, 0.35)"
 SPIKE_DASH = "dot"
 
 # Default colors offered for each moving average you type in, assigned in
-# this fixed order (1st MA gets blue, 2nd gets green, etc.) - just a
-# starting point, since the interactive toolbar also lets you override any
-# of them with your own color picker. The first four are sampled directly
-# from the screenshot's own moving-average lines; the rest continue with
-# this project's existing dark-mode categorical colors.
+# this fixed order - just a starting point, since the interactive toolbar
+# also lets you override any of them with your own color picker. The
+# first three follow the screenshot's own moving-average lines (teal-cyan,
+# red, green); the rest are darker versions of the old palette, since the
+# light ones would wash out against the mustard background. ONLY price
+# charts use this - CATEGORICAL_PALETTE below is still the app's general
+# color list (equity curve, accent color, etc.).
+MA_PALETTE = [
+    "#1f9bb8", "#e03a3a", "#1f8a1f", "#f08a00",
+    "#6a4fc9", "#b3234f", "#2f2f2f", "#8a4a12",
+]
+
+# The app's general-purpose categorical colors (the first is also the
+# default accent color) - unchanged by the chart re-theme above.
 CATEGORICAL_PALETTE = [
     "#2375f4", "#009246", "#f89f1b", "#afebf2",
     "#9085e9", "#e66767", "#d55181", "#d95926",
@@ -251,7 +272,7 @@ DEFAULT_SETTINGS = {
     "down_color": DOWN_CANDLE_COLOR,
     "line_color": None,
     "ma_periods": [20, 50],
-    "ma_colors": {20: CATEGORICAL_PALETTE[0], 50: CATEGORICAL_PALETTE[1]},
+    "ma_colors": {20: MA_PALETTE[0], 50: MA_PALETTE[1]},
     "ma_type": "SMA",
     "overlay_symbol": None,
     "overlay_color": None,
@@ -1244,7 +1265,7 @@ def build_archive_snapshot(symbol, entry_date, buy_price, entry_label, as_of, di
     drawings = database.get_drawings(conn, symbol)
     ma_periods = parse_ma_periods(saved_prefs["ma_text"])
     ma_colors = {
-        period: saved_prefs["ma_colors"].get(str(period), CATEGORICAL_PALETTE[i % len(CATEGORICAL_PALETTE)])
+        period: saved_prefs["ma_colors"].get(str(period), MA_PALETTE[i % len(MA_PALETTE)])
         for i, period in enumerate(ma_periods)
     }
     settings = {
@@ -1508,7 +1529,7 @@ def render_settings_toolbar(container, key_prefix):
             ma_color_cols = st.columns(len(ma_periods))
             for i, period in enumerate(ma_periods):
                 default_color = saved_prefs["ma_colors"].get(
-                    str(period), CATEGORICAL_PALETTE[i % len(CATEGORICAL_PALETTE)])
+                    str(period), MA_PALETTE[i % len(MA_PALETTE)])
                 ma_colors[period] = color_input(
                     ma_color_cols[i], f"{period}-period", default_color, f"{key_prefix}_ma_color_{period}")
 
