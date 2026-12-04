@@ -935,7 +935,7 @@ def render_review_session(conn):
     timeframe_label = st.session_state.get(timeframe_key, "Daily")
 
     _timeframe_label, settings, chart_rendered, current_view_range = render_trade_chart(
-        conn, trade, key_prefix, anchor_id=anchor_id, timeframe_label=timeframe_label)
+        conn, trade, key_prefix, anchor_id=anchor_id, timeframe_label=timeframe_label, exits=exits)
 
     if should_scroll:
         ui.scroll_to_anchor(anchor_id)
@@ -982,7 +982,8 @@ def render_review_session(conn):
         with st.spinner(f"Saving {timeframe_label.lower()} snapshot..."):
             snapshot = charting.build_trade_review_snapshot(
                 trade["symbol"], trade["entry_date"], trade["date"], trade["buy_price"], trade["sell_price"],
-                trade["direction"], timeframe_label, settings, view_range_override=current_view_range)
+                trade["direction"], timeframe_label, settings, view_range_override=current_view_range,
+                exits=exits)
         if snapshot is not None:
             pending[timeframe_label] = snapshot
         else:
@@ -1041,7 +1042,7 @@ def render_review_session(conn):
             with st.spinner("Saving Daily snapshot..."):
                 daily_snapshot = charting.build_trade_review_snapshot(
                     trade["symbol"], trade["entry_date"], trade["date"], trade["buy_price"], trade["sell_price"],
-                    trade["direction"], "Daily", settings)
+                    trade["direction"], "Daily", settings, exits=exits)
             if daily_snapshot is not None:
                 pending["Daily"] = daily_snapshot
         # Writes the SAME notes/snapshots/tags to EVERY member of this
