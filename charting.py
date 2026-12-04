@@ -22,6 +22,7 @@ Daily Report pass entry-only dicts (exit_date/sell_price = None),
 since those positions haven't been sold yet.
 """
 
+import base64
 import hashlib
 import json
 import math
@@ -99,26 +100,38 @@ def win_loss_color(is_win):
     return colors["critical"] or CRITICAL_COLOR
 
 # The chart's own theme, modeled on the user's thinkorswim SQQQ
-# screenshot (saved 2026-12-04): a mustard/olive background, dark-green
-# text, dark-blue up candles and purple down candles. The background,
-# candle and arrow colors below were sampled pixel-for-pixel from that
-# screenshot; the text/line/gridline colors are matched by eye (thin,
-# anti-aliased lines don't sample cleanly).
-CHART_BACKGROUND = "#b9b063"
-GRIDLINE_COLOR = "#aea55a"   # barely darker than the background - the screenshot has no visible grid
+# screenshot and a second screenshot with a soft background gradient
+# (both saved 2026-12-04). The background is a top-to-bottom gradient -
+# pale mint, through pale yellow, to pale peach - drawn by
+# add_gradient_background() below. The candle and arrow colors were
+# sampled pixel-for-pixel from the first screenshot; the gradient stops
+# were sampled from the second; the text/gridline colors are matched by
+# eye (thin, anti-aliased lines don't sample cleanly).
+#
+# Plotly can't use a gradient as a plain background COLOR, so
+# CHART_BACKGROUND is the flat middle-of-the-gradient yellow - used
+# wherever a single color is needed (PDF page backgrounds, hover-label
+# boxes, the chart component's fallback behind the chart).
+GRADIENT_STOPS = [
+    (0.00, "#cbe5e1"), (0.30, "#d9e7c8"), (0.55, "#ede8b0"),
+    (0.80, "#f0dcab"), (1.00, "#efd0a8"),
+]
+CHART_BACKGROUND = "#ede8b0"
+GRIDLINE_COLOR = "rgba(30, 70, 32, 0.12)"  # a faint dark-green tint that works on any part of the gradient
 CHART_TEXT_COLOR = "#1e4620"  # dark green, like the screenshot's labels
 WATERMARK_COLOR = "rgba(30, 70, 32, 0.10)"
 BADGE_TEXT_COLOR = "#ffffff"
 
-# Candlestick colors - dark blue for an up day, purple for a down day
-# (exactly the screenshot's two candle colors).
-UP_CANDLE_COLOR = "#000099"
-DOWN_CANDLE_COLOR = "#990099"
+# Volume bar colors - dark blue for an up day, purple for a down day
+# (exactly the screenshot's two colors). These two are the ONE place the
+# up/down colors are written down...
+VOLUME_UP_COLOR = "#000099"
+VOLUME_DOWN_COLOR = "#990099"
 
-# Volume bars use the SAME two colors as the candles, like the
-# screenshot (a blue bar sits under a blue candle, purple under purple).
-VOLUME_UP_COLOR = UP_CANDLE_COLOR
-VOLUME_DOWN_COLOR = DOWN_CANDLE_COLOR
+# ...and the candlesticks simply copy them, so a candle and the volume
+# bar under it can never drift apart into different colors.
+UP_CANDLE_COLOR = VOLUME_UP_COLOR
+DOWN_CANDLE_COLOR = VOLUME_DOWN_COLOR
 
 # Buy/sell arrows and their price ticks - the screenshot's bright green
 # up-arrow for a buy and coral-red down-arrow for a sell. Fixed buy-vs-sell
@@ -1150,6 +1163,45 @@ def split_adjustment_factor(symbol, since):
     return float(later_splits.prod()) if not later_splits.empty else 1.0
 
 
+def add_gradient_background(fig, height, top_margin, bottom_margin):
+    """
+    Gives a figure the soft top-to-bottom background gradient (see
+    GRADIENT_STOPS). Plotly's background colors can only be one flat
+    color, so this makes the chart itself see-through and puts a
+    gradient PICTURE behind it instead.
+
+    The picture is a tiny SVG (a vector image described in text) that
+    gets stretched into place. Plotly positions images relative to the
+    PLOT AREA (the part inside the margins) and cuts a picture off at
+    the plot area's TOP edge (measured by rendering one) - so the
+    picture starts exactly at the top of the plot area and runs down past
+    the bottom margin, and the TOP margin is simply painted with the
+    gradient's first color (GRADIENT_STOPS[0]) so it blends in with
+    where the picture begins. Horizontally the picture is made much
+    wider than needed (a vertical gradient looks the same at any width),
+    so it also covers the side margins without us knowing the width.
+    """
+    stops = "".join(
+        f'<stop offset="{offset}" stop-color="{color}"/>' for offset, color in GRADIENT_STOPS)
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="100" '
+        'viewBox="0 0 10 100" preserveAspectRatio="none">'
+        f'<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">{stops}</linearGradient></defs>'
+        '<rect width="10" height="100" fill="url(#g)"/></svg>'
+    )
+    source = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    plot_height = height - top_margin - bottom_margin
+    fig.update_layout(
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor=GRADIENT_STOPS[0][1],
+        images=[dict(
+            source=source, xref="paper", yref="paper",
+            x=-1, y=1, sizex=3, sizey=(plot_height + bottom_margin) / plot_height,
+            xanchor="left", yanchor="top", sizing="stretch", layer="below",
+        )],
+    )
+
+
 def style_simple_chart(fig, value_axis_title, height=350, horizontal=False):
     """
     Applies this app's shared dark look to a plain bar/line figure -
@@ -1166,10 +1218,9 @@ def style_simple_chart(fig, value_axis_title, height=350, horizontal=False):
     fig.update_layout(
         height=height,
         margin=dict(t=10, b=45),
-        plot_bgcolor=CHART_BACKGROUND,
-        paper_bgcolor=CHART_BACKGROUND,
         font=dict(color=CHART_TEXT_COLOR),
     )
+    add_gradient_background(fig, height, top_margin=10, bottom_margin=45)
     if horizontal:
         fig.update_layout(xaxis_title=value_axis_title)
         # A bar's "outside" text label sits just past its own end - for
@@ -1505,8 +1556,8 @@ def render_settings_toolbar(container, key_prefix):
 
         if chart_type == "Candlestick":
             candle_cols = st.columns(2)
-            up_color = color_input(candle_cols[0], "Bullish candle", UP_CANDLE_COLOR, f"{key_prefix}_up_color")
-            down_color = color_input(candle_cols[1], "Bearish candle", DOWN_CANDLE_COLOR, f"{key_prefix}_down_color")
+            up_color = color_input(candle_cols[0], "Bullish candle", UP_CANDLE_COLOR, f"{key_prefix}_up_color_v2")
+            down_color = color_input(candle_cols[1], "Bearish candle", DOWN_CANDLE_COLOR, f"{key_prefix}_down_color_v2")
             line_color = None
         else:
             up_color = down_color = None
@@ -1636,10 +1687,94 @@ def _summary_header_text(history, symbol, interval_label):
     return text
 
 
+# About 5mm on screen. Browsers treat 1mm as ~3.78 CSS pixels (a CSS inch
+# is always 96 pixels), so 5mm is ~19 pixels - the gap between a candle
+# and its buy/sell arrow in _add_fill_arrows().
+FILL_ARROW_GAP_PX = 19
+FILL_ARROW_SIZE_PX = 18
+
+
+def _add_fill_arrows(fig, fit_payload, history, fills, interval):
+    """
+    Draws one arrow per (bar, buy-or-sell) for the given fills: a green
+    up-arrow 5mm ABOVE that bar's candle for buys, a red down-arrow 5mm
+    BELOW it for sells. Hovering an arrow shows the date, shares and
+    price of every fill it stands for (several fills on the same bar and
+    side share one arrow, listed together, so the chart doesn't stack
+    arrows on top of each other).
+
+    These are Plotly "annotations" (text labels placed on the chart),
+    not plotted markers, on purpose: an annotation's `yshift` moves it a
+    fixed number of SCREEN PIXELS from its anchor point, so the 5mm gap
+    stays 5mm whether you're zoomed in or out. A normal marker can only
+    be placed at a price, and a price gap shrinks or grows as the
+    y-axis rescales. The arrow itself is just the text character
+    "▲"/"▼" drawn in the right color.
+
+    Also feeds fit_payload (what the interactive chart uses to pick its
+    y-axis range as you zoom) a few percent of extra headroom above
+    each buy bar and below each sell bar, so an arrow on the highest
+    or lowest candle isn't cut off at the edge of the panel.
+    """
+    groups = {}  # (bar timestamp, "buy"/"sell") -> the fills it stands for
+    for fill in fills:
+        fill_time = pd.Timestamp(fill["date"])
+        position = history.index.searchsorted(fill_time, side="right") - 1
+        if position < 0:
+            continue  # this fill happened before the first loaded bar
+        bar_time = history.index[position]
+        # A daily chart needs an exact same-day bar (a fill dated after
+        # the last loaded day shouldn't be pinned onto it); coarser
+        # timeframes legitimately have the fill fall INSIDE a bar.
+        if interval == "1d" and bar_time.date() != fill_time.date():
+            continue
+        groups.setdefault((bar_time, fill["side"]), []).append(fill)
+
+    headroom_above = {"x": [], "lo": [], "hi": []}
+    headroom_below = {"x": [], "lo": [], "hi": []}
+    for (bar_time, side), group in groups.items():
+        is_buy = side == "buy"
+        bar = history.loc[bar_time]
+        # Fills at the very same price are really one order that got
+        # split up (a 300 + a 550 sell both at $57.00 is "850 @ $57.00"),
+        # so add their shares together first.
+        shares_at_price = {}
+        for f in group:
+            shares_at_price[f["price"]] = shares_at_price.get(f["price"], 0) + f["quantity"]
+        total_shares = sum(shares_at_price.values())
+        if len(shares_at_price) == 1:
+            price = next(iter(shares_at_price))
+            detail = f"{total_shares:,.0f} shares @ ${price:,.2f}"
+        else:  # genuinely different prices on this bar/side: the total, then each price
+            detail = f"{total_shares:,.0f} shares total<br>" + "<br>".join(
+                f"{qty:,.0f} sh @ ${price:,.2f}" for price, qty in shares_at_price.items())
+        hover = f"<b>{'Bought' if is_buy else 'Sold'}</b> · {_format_trade_moment(group[0]['date'])}<br>{detail}"
+        color = BUY_ARROW_COLOR if is_buy else SELL_ARROW_COLOR
+        fig.add_annotation(
+            # .to_pydatetime(): a pandas Timestamp can't be turned into
+            # JSON by the PNG renderer (see add_trade_price_line above).
+            x=bar_time.to_pydatetime(), xref="x", y=float(bar["High"] if is_buy else bar["Low"]), yref="y",
+            text="▲" if is_buy else "▼", showarrow=False, font=dict(color=color, size=FILL_ARROW_SIZE_PX),
+            # The gap is measured to the arrow's NEAR edge: half the
+            # arrow's own height gets added on top of the 5mm.
+            yshift=(1 if is_buy else -1) * (FILL_ARROW_GAP_PX + FILL_ARROW_SIZE_PX // 2),
+            hovertext=hover, hoverlabel=dict(bgcolor=color, font=dict(color="#ffffff", size=12)),
+            captureevents=True,
+        )
+        target = headroom_above if is_buy else headroom_below
+        extreme = bar["High"] * 1.05 if is_buy else bar["Low"] * 0.95
+        target["x"].append(bar_time.isoformat())
+        target["lo"].append(float(extreme))
+        target["hi"].append(float(extreme))
+    for series in (headroom_above, headroom_below):
+        if series["x"]:
+            fit_payload["price"].append(series)
+
+
 def build_figure(symbol, history, entry_point, settings, overlay_history=None, entry_label="Entry", interval="1d",
                   visible_range=None, stop_loss=None, drawings=None, bake_arrow_traces=True,
                   show_earnings_flag=False, conn=None, plan_entry_price=None, plan_stop_price=None,
-                  show_earnings_markers=False, include_summary_header=False):
+                  show_earnings_markers=False, include_summary_header=False, fills=None):
     """
     Builds the go.Figure for a price chart: candlestick or line, moving
     averages, an entry marker (plus an exit marker and connecting line if
@@ -1662,6 +1797,14 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
     data render_interactive_chart()'s zoom handler needs to refit each
     y-axis as you scroll/pan (callers that don't need interactivity, like
     build_archive_snapshot(), can ignore it).
+
+    `fills`, if given, is a list of {"date", "side" ("buy"/"sell"),
+    "quantity", "price"} dicts - every individual buy/sell on this
+    ticker, drawn by _add_fill_arrows() as green up-arrows (buys) 5mm
+    above the candle and red down-arrows (sells) 5mm below it, each with
+    hover text. Used by the Review Session's per-ticker overview chart,
+    which passes entry_label="Added" too so the usual single-trade
+    entry/exit markers stay off (they'd be redundant with these).
 
     `entry_label` names that marker - "Entry" for a real trade (the
     default), or something like "Added" for a watchlist ticker with no
@@ -2050,6 +2193,9 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
                 hovertemplate="Earnings release<br>%{x|%b %d, %Y}<extra></extra>",
             ), row=1, col=1)
 
+    if fills:
+        _add_fill_arrows(fig, fit_payload, history, fills, interval)
+
     if stop_loss is not None:
         fig.add_hline(
             y=stop_loss, row=1, col=1,
@@ -2170,8 +2316,6 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         margin=dict(t=55 if include_summary_header else 30, b=35, l=50 if has_overlay else 10, r=60),
         yaxis_title="Price ($)",
         yaxis_type="log" if settings["price_scale"] == "Log" else "linear",
-        plot_bgcolor=CHART_BACKGROUND,
-        paper_bgcolor=CHART_BACKGROUND,
         font=dict(color=CHART_TEXT_COLOR),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
         # Without this, a click-drag (and on many browsers, a two-finger
@@ -2187,6 +2331,9 @@ def build_figure(symbol, history, entry_point, settings, overlay_history=None, e
         # not just lined up with it.
         hovermode="x",
     )
+    # The soft gradient behind everything (see add_gradient_background()) -
+    # same height/margins as the update_layout call just above.
+    add_gradient_background(fig, 560, top_margin=55 if include_summary_header else 30, bottom_margin=35)
     # A light dotted crosshair that follows the cursor (not snapped to
     # the nearest candle) across the full height/width of the chart -
     # showspikes/spikemode="across" is what draws the actual lines;

@@ -27,7 +27,7 @@ def _parse_js_theme():
     html = COMPONENT_HTML_PATH.read_text(encoding="utf-8")
     match = re.search(r"var THEME\s*=\s*\{(.*?)\};", html, re.DOTALL)
     assert match is not None, "Could not find \"var THEME = {...};\" in chart_component/index.html"
-    return dict(re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', match.group(1)))
+    return dict(re.findall(r'(\w+):\s*"([^"]+)"', match.group(1)))
 
 
 def test_js_theme_fallback_matches_python_source_of_truth():

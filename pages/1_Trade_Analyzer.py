@@ -117,7 +117,7 @@ def render_trade_facts(conn, trade):
         fact_tile(cols[6], "Equity Contribution", f"{stats['equity_contribution']:,.2f}%", outcome_color)
 
 
-def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=None, exits=None):
+def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=None, exits=None, fills=None):
     """
     The Chart-Settings controls plus the interactive price chart for one
     closed trade - extracted from what used to be this page's own
@@ -132,6 +132,12 @@ def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=
     Only the Review Session passes this, for a `trade` that's really a
     buy lot's blended stand-in (see _combine_trade_group()) - the plain
     single-trade view below never has more than one real exit to show.
+
+    `fills`, if given, switches this into the per-ticker OVERVIEW chart
+    (see render_ticker_overview()): instead of one trade's own entry/exit
+    markers, every buy/sell in the list is drawn as its own arrow - see
+    charting.build_figure()'s `fills` parameter. `trade` is then just a
+    stand-in whose entry_date/date span the first to the last fill.
 
     `timeframe_label`, if given, skips rendering the Timeframe radio
     here entirely and fetches/shows that timeframe instead - the Review
@@ -157,6 +163,11 @@ def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=
             "Timeframe", options=timeframe_options, index=timeframe_options.index("Daily"),
             horizontal=True, key=f"{key_prefix}_timeframe")
     interval, padding_days = charting.TIMEFRAMES[timeframe_label]
+    if fills:
+        # The overview already spans first fill to last fill, so it only
+        # needs a little breathing room either side, not a full
+        # single-trade window.
+        padding_days = max(1, padding_days // 4)
 
     control_cols = st.columns([4, 1])
     settings = charting.render_settings_toolbar(control_cols[1], key_prefix)
@@ -209,6 +220,10 @@ def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=
         "exit_date": trade["date"], "sell_price": trade["sell_price"],
         "direction": trade["direction"],
     }
+    if fills:
+        # No exit means no entry->exit line, and entry_label="Added"
+        # means no entry marker either - the arrows ARE the markers here.
+        entry_point = {"entry_date": trade["entry_date"], "buy_price": trade["buy_price"]}
     if exits:
         entry_point["exits"] = exits
 
@@ -220,7 +235,7 @@ def render_trade_chart(conn, trade, key_prefix, anchor_id=None, timeframe_label=
     fig, fit_payload = charting.build_figure(
         trade["symbol"], history, entry_point, settings, overlay_history, interval=interval,
         visible_range=(visible_start, visible_end), drawings=saved_drawings, bake_arrow_traces=False,
-        show_earnings_markers=True)
+        show_earnings_markers=True, entry_label="Added" if fills else "Entry", fills=fills)
     chart_result = charting.render_interactive_chart(fig, fit_payload, saved_drawings, key=key_prefix)
     current_drawings = chart_result["drawings"]
 
@@ -391,6 +406,81 @@ def _reorder_for_resume(trades, saved_order):
         if len(members) == len(group):
             result.append(members)
     return result
+
+
+def _fills_from_trades(trades):
+    """
+    Turns closed trades into the individual buys and sells they came
+    from, in the shape charting.build_figure()'s `fills` wants. A LONG
+    trade is bought at its entry and sold at its exit; a SHORT is the
+    reverse (sold first, bought back to cover). Several trades that share
+    one real order - like a 450-share buy that LIFO matching split into
+    a 200-share and a 250-share trade - produce identical entries here,
+    and the chart adds those back together into one arrow.
+    """
+    fills = []
+    for trade in trades:
+        is_short = trade["direction"] == "SHORT"
+        # buy_price/sell_price keep their names for shorts too (see
+        # match_trades_lifo()): the entry is the short SALE, the exit the cover.
+        entry_side, entry_price = ("sell", trade["sell_price"]) if is_short else ("buy", trade["buy_price"])
+        exit_side, exit_price = ("buy", trade["buy_price"]) if is_short else ("sell", trade["sell_price"])
+        fills.append({"date": trade["entry_date"], "side": entry_side, "quantity": trade["quantity"], "price": entry_price})
+        fills.append({"date": trade["date"], "side": exit_side, "quantity": trade["quantity"], "price": exit_price})
+    return fills
+
+
+def _tickers_with_several_trades(queue):
+    """{symbol: [every closed trade in the session]} for each ticker that
+    has 2 or more review STEPS in this session's queue - the tickers worth
+    an all-trades overview chart. (A single buy exited across several
+    sells is ONE step, so it doesn't count as "several trades" by itself.)"""
+    steps_per_symbol = {}
+    for group in queue:
+        steps_per_symbol.setdefault(group[0]["symbol"], []).append(group)
+    return {
+        symbol: [member for group in groups for member in group]
+        for symbol, groups in steps_per_symbol.items() if len(groups) >= 2
+    }
+
+
+def render_ticker_overview(conn, symbol, trades):
+    """One ticker's overview chart: every buy and sell from `trades` as
+    green (buy) / red (sell) arrows on a single price chart. Reuses
+    render_trade_chart() - same timeframe picker, Chart Settings and
+    drawing tools as any other chart - by handing it a stand-in "trade"
+    that spans the first fill to the last one."""
+    fills = _fills_from_trades(trades)
+    first_date = min(f["date"] for f in fills)
+    last_date = max(f["date"] for f in fills)
+    stand_in = {
+        "symbol": symbol, "entry_date": first_date, "date": last_date,
+        "buy_price": fills[0]["price"], "sell_price": None, "direction": "LONG",
+    }
+    render_trade_chart(conn, stand_in, key_prefix=f"overview_{symbol}", fills=fills)
+
+
+def _render_ticker_overview_step(conn, session, symbol, trades, index, queue_length):
+    """
+    The stop shown right BEFORE the first trade of a ticker that has
+    several trades in this session: one chart with all of that ticker's
+    trades on it (green buy / red sell arrows), then each trade gets its
+    own normal review as the queue reaches it, in the queue's usual
+    oldest-first order. Nothing is saved from here - it's a look at the
+    whole picture first. `seen` is remembered in the session so
+    navigating back to this trade doesn't show it a second time.
+    """
+    st.subheader(f"Overview: all {len(trades)} {symbol} trades in this review")
+    st.caption(
+        "Green arrows are buys, red arrows are sells - hover an arrow for the date and shares. "
+        f"Every {symbol} trade still gets its own review as it comes up (next: trade {index + 1} "
+        f"of {queue_length}).")
+    st.progress(index / queue_length)
+    render_ticker_overview(conn, symbol, trades)
+    if st.button(f"Continue to the first {symbol} trade →", type="primary", key=f"review_overview_continue_{symbol}"):
+        session.setdefault("overviews_seen", []).append(symbol)
+        st.session_state[sk.SCROLL_TO_REVIEW_ANCHOR] = True
+        st.rerun()
 
 
 def _jump_review_session(conn, session, new_index):
@@ -690,6 +780,22 @@ def render_review_session(conn):
             del st.session_state[sk.REVIEW_SESSION]
             st.rerun()
         return
+
+    # A ticker with several trades in this session gets an all-trades
+    # overview chart right before its FIRST trade (then its trades are
+    # reviewed one by one as the oldest-first queue reaches them). Shown
+    # only when we're actually standing on that first trade, haven't
+    # already seen the overview this sitting, and haven't already saved
+    # a review for that ticker (so resuming a half-finished session
+    # doesn't repeat it).
+    overviews = _tickers_with_several_trades(queue)
+    symbol_here = queue[index][0]["symbol"]
+    if symbol_here in overviews and symbol_here not in session.get("overviews_seen", []):
+        first_index = next(i for i, group in enumerate(queue) if group[0]["symbol"] == symbol_here)
+        already_reviewed = any(r["symbol"] == symbol_here for r in report["reviews"])
+        if index == first_index and not already_reviewed:
+            _render_ticker_overview_step(conn, session, symbol_here, overviews[symbol_here], index, len(queue))
+            return
 
     # Almost always a single-item list - more than one when this step
     # is a buy lot exited across several sells on different days (see

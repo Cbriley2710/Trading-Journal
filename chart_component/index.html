@@ -34,9 +34,9 @@ ported over unchanged - drawing tools are additive, not a replacement.
     this file looks like for the brief moment before Python's actual
     values are applied. */
     :root {
-        --chart-bg: #b9b063;
+        --chart-bg: #ede8b0;
         --chart-text: #1e4620;
-        --grid-color: #aea55a;
+        --grid-color: rgba(30, 70, 32, 0.12);
         --accent-color: #2375f4;
     }
     html, body {
@@ -135,7 +135,7 @@ ported over unchanged - drawing tools are additive, not a replacement.
     // as the first render call arrives, which for a component embedded
     // in a real Streamlit page is effectively immediately. ----
     var THEME = {
-        bg: "#b9b063", text: "#1e4620", grid: "#aea55a",
+        bg: "#ede8b0", text: "#1e4620", grid: "rgba(30, 70, 32, 0.12)",
         accent: "#2375f4", good: "#0ca30c", critical: "#d03b3b",
     };
 
