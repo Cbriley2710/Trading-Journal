@@ -455,7 +455,8 @@ def render_ticker_overview(conn, symbol, trades):
     green (buy) / red (sell) arrows on a single price chart. Reuses
     render_trade_chart() - same timeframe picker, Chart Settings and
     drawing tools as any other chart - by handing it a stand-in "trade"
-    that spans the first fill to the last one."""
+    that spans the first fill to the last one. Returns (fills, chart_info)
+    - what a tweet of this chart needs (see _render_ticker_overview_step())."""
     fills = _fills_from_trades(trades)
     first_date = min(f["date"] for f in fills)
     last_date = max(f["date"] for f in fills)
@@ -463,7 +464,8 @@ def render_ticker_overview(conn, symbol, trades):
         "symbol": symbol, "entry_date": first_date, "date": last_date,
         "buy_price": fills[0]["price"], "sell_price": None, "direction": "LONG",
     }
-    render_trade_chart(conn, stand_in, key_prefix=f"overview_{symbol}", fills=fills)
+    chart_info = render_trade_chart(conn, stand_in, key_prefix=f"overview_{symbol}", fills=fills)
+    return fills, chart_info  # chart_info: (timeframe_label, settings, chart_rendered, view_range)
 
 
 def _render_ticker_overview_step(conn, session, symbol, trades, index, queue_length):
@@ -483,7 +485,7 @@ def _render_ticker_overview_step(conn, session, symbol, trades, index, queue_len
         f"Every {symbol} trade still gets its own review as it comes up (next: trade {index + 1} "
         f"of {queue_length}).")
     st.progress(index / queue_length)
-    render_ticker_overview(conn, symbol, trades)
+    fills, (timeframe_label, settings, chart_rendered, view_range) = render_ticker_overview(conn, symbol, trades)
 
     # Notes on the overall picture for this ticker, saved with the report
     # (shown in Past Review Reports and the PDF). Pre-filled if you've
@@ -495,10 +497,31 @@ def _render_ticker_overview_step(conn, session, symbol, trades, index, queue_len
             placeholder=f"How did you manage {symbol} across these trades as a whole?",
             key=f"review_overview_notes_{symbol}",
         )
+        post_to_x = st.checkbox(
+            "Tweet", key=f"review_overview_post_to_x_{symbol}",
+            help="Post this overview chart + these notes to X after saving")
         if st.form_submit_button(f"Save & Continue to the first {symbol} trade →", type="primary"):
             database.save_review_overview_notes(conn, session["report_id"], symbol, notes)
             session.setdefault("overviews_seen", []).append(symbol)
             st.session_state[sk.SCROLL_TO_REVIEW_ANCHOR] = True
+            if post_to_x:
+                # Same read-only Post/Cancel preview the per-trade Tweet
+                # checkbox uses. "overview" tells the handler at the
+                # bottom of this file NOT to advance to the next trade
+                # when it resolves - it just returns to this ticker's
+                # first trade (the overview is already marked seen above).
+                image = None
+                if chart_rendered:
+                    with st.spinner("Building the overview image..."):
+                        image = charting.build_ticker_overview_snapshot(
+                            symbol, fills, timeframe_label, settings, view_range_override=view_range)
+                if image is not None:
+                    st.session_state[sk.PENDING_TWEET] = {
+                        "symbol": symbol, "image": image, "caption": twitter_post.build_caption(notes, symbol),
+                        "session_key": sk.REVIEW_SESSION, "overview": True,
+                    }
+                else:
+                    st.toast("No chart available to tweet - notes saved, skipping the tweet.", icon="⚠️")
             st.rerun()
 
 
@@ -1302,7 +1325,13 @@ if pending_tweet is not None and pending_tweet.get("session_key") == sk.REVIEW_S
         st.toast(message, icon="✅" if success else "⚠️")
     if tweet_result in ("post", "cancel"):
         del st.session_state[sk.PENDING_TWEET]
-        _advance_review_session(conn, st.session_state[sk.REVIEW_SESSION])
+        if pending_tweet.get("overview"):
+            # A ticker overview's tweet: the session stays where it is
+            # (the overview was already marked seen), so this just
+            # shows that ticker's first trade next.
+            st.rerun()
+        else:
+            _advance_review_session(conn, st.session_state[sk.REVIEW_SESSION])
 elif st.session_state.get(sk.REVIEW_SESSION) is not None:
     render_review_session(conn)
 elif st.session_state.get(sk.REVIEW_SELECTING):

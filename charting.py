@@ -1491,6 +1491,55 @@ def build_trade_review_snapshot(
     return render_png(fig)
 
 
+def build_ticker_overview_snapshot(symbol, fills, timeframe_label, settings, view_range_override=None):
+    """
+    A static PNG of a ticker's OVERVIEW chart (every buy/sell as an
+    arrow - see build_figure()'s `fills`), for tweeting it from the
+    Review Session. Mirrors build_trade_review_snapshot() above:
+    `view_range_override`, if given, is whatever (start, end) the
+    interactive chart is currently panned/zoomed to, so the image
+    matches what's on screen; otherwise the window spans the first to
+    the last fill with a little padding. Like the interactive overview,
+    it shows no saved drawings. Returns PNG bytes, or None if there's no
+    price data.
+    """
+    interval, padding_days = TIMEFRAMES[timeframe_label]
+    padding_days = max(1, padding_days // 4)  # same tighter window the interactive overview uses
+    lookback_days = max(settings["ma_periods"], default=0) * LOOKBACK_DAYS_PER_PERIOD[interval]
+
+    if view_range_override is not None:
+        visible_start, visible_end = view_range_override
+    else:
+        visible_start = min(f["date"] for f in fills) - timedelta(days=padding_days)
+        visible_end = max(f["date"] for f in fills) + timedelta(days=padding_days) + right_margin_timedelta(interval)
+    fetch_start = visible_start - timedelta(days=lookback_days)
+
+    history = fetch_history(
+        symbol, fetch_start, visible_start - timedelta(days=1), visible_end + timedelta(days=1),
+        interval, settings["ma_periods"], settings["ma_type"])
+    if history.empty:
+        return None
+
+    first_fill = min(fills, key=lambda f: f["date"])
+    fig, _fit_payload = build_figure(
+        symbol, history, {"entry_date": first_fill["date"], "buy_price": first_fill["price"]}, settings,
+        entry_label="Added", interval=interval, visible_range=(visible_start, visible_end), drawings=[],
+        show_earnings_markers=True, include_summary_header=True, fills=fills)
+
+    # A still image has no zoom handler to resize the price lines (the
+    # interactive chart does it in chart_component/index.html), so work
+    # out the line length here from how wide a bar is in this image:
+    # the plot area is about 1200 - 10 - 60 pixels wide (render_png()'s
+    # width minus build_figure()'s side margins).
+    visible_bars = max(1, int(((history.index >= pd.Timestamp(visible_start)) & (history.index <= pd.Timestamp(visible_end))).sum()))
+    spacing_px = (1200 - 10 - 60) / visible_bars
+    line_length = (spacing_px * CANDLE_WIDTH_FRACTION + 2 * FILL_LINE_MARGIN_PX) * FILL_LINE_LENGTH_SCALE
+    for trace in fig.data:
+        if trace.meta == "fill_line":
+            trace.marker.size = line_length
+    return render_png(fig)
+
+
 def color_input(container, label, default_color, key):
     """
     A hex-code text box with a small color-swatch preview underneath,
